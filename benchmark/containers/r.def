@@ -1,0 +1,33 @@
+Bootstrap: docker
+From: mambaorg/micromamba:{{ MICROMAMBA_TAG }}
+
+# R with microbiome 1.6.0 (the SMDI's original implementation), plus the
+# measuring tools. Built from the repository root (see q2.def).
+
+%arguments
+    MICROMAMBA_TAG=2.0.5
+    GIT_COMMIT=unknown
+
+%files
+    benchmark/envs/locks/tools.lock /opt/locks/tools.lock
+    benchmark/envs/locks/r-microbiome-1.6.0.lock /opt/locks/r-microbiome-1.6.0.lock
+
+%post
+    set -eu
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    micromamba create -y -p /opt/tools -f /opt/locks/tools.lock
+    micromamba create -y -n r-microbiome-1.6.0 -f /opt/locks/r-microbiome-1.6.0.lock
+    micromamba clean -a -y
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH=/opt/tools/bin:$PATH
+    export LC_ALL=C.UTF-8
+
+%labels
+    q2pb.git_commit {{ GIT_COMMIT }}
+    q2pb.micromamba_tag {{ MICROMAMBA_TAG }}
+
+%test
+    /opt/conda/envs/r-microbiome-1.6.0/bin/Rscript -e 'stopifnot(packageVersion("microbiome") == "1.6.0")'
+    /opt/tools/bin/time --version

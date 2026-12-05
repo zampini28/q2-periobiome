@@ -1,0 +1,9 @@
+# Measuring tools inside both container images (/opt/tools): the harness
+# needs only Python's standard library; GNU time is the second, independent
+# source of resource usage.
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - time=1.9
+  - curl

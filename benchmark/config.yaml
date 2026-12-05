@@ -1,0 +1,23 @@
+# Benchmark configuration. Paths are for the benchmark server; override
+# any of them with snakemake --config key=value.
+
+data_dir: /home/caio/q2pb/data         # validation cohorts (raw reads kept)
+work_dir: /home/caio/q2pb/work         # inputs, scratch, raw run records
+images_dir: /home/caio/q2pb/images     # .sif files
+apptainer: /home/caio/apptainer/bin/apptainer
+micromamba_tag: "2.0.5"                # base image mambaorg/micromamba:<tag>
+
+validation:
+  threads: 8                           # per cohort (DADA2, classifiers)
+
+benchmark:
+  seed: 20261205
+  warmup_blocks: 1
+  repeats_real: 10
+  repeats_synthetic: 5
+  cpu: 23                              # core the measured process runs on
+  harness_cpu: 22                      # core of the harness (sampler)
+  interval_s: 0.01                     # sampler period
+  timeout_s: 3600                      # per run; later repeats skipped
+  synthetic_samples: [10, 100, 1000, 5000]
+  synthetic_features: [1000, 5000, 20000]

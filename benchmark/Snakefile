@@ -1,0 +1,242 @@
+"""
+Benchmark of q2-periobiome against the original R computation of the SMDI
+(microbiome 1.6.0). See benchmark/README.md. Run from the repository root
+through benchmark/run.sh (low priority, inside tmux).
+
+Stages: images -> validation re-run (inputs) -> checks of the inputs and of
+the R workload -> calibration -> benchmark -> calibration again -> summary.
+"""
+import csv
+import json
+import os
+
+configfile: os.path.join(workflow.basedir, "config.yaml")
+
+REPO = os.path.abspath(os.path.join(workflow.basedir, ".."))
+BENCH = os.path.join(REPO, "benchmark")
+APPT = config["apptainer"]
+DATA = config["data_dir"]
+WORK = config["work_dir"]
+IMG = config["images_dir"]
+RES = os.path.join(WORK, "results")
+INPUTS = os.path.join(WORK, "inputs")
+B = config["benchmark"]
+Q2ENV = "/opt/conda/envs/q2-amplicon-2024.10/bin"
+RENV = "/opt/conda/envs/r-microbiome-1.6.0/bin"
+
+with open(os.path.join(REPO, "validation", "cohorts.tsv")) as fh:
+    COHORTS = [r["cohort"] for r in csv.DictReader(fh, delimiter="\t")]
+
+for lock in ("tools", "q2-amplicon-2024.10", "r-microbiome-1.6.0"):
+    if not os.path.exists(os.path.join(BENCH, "envs", "locks", lock + ".lock")):
+        raise Exception("missing envs/locks/%s.lock: run "
+                            "benchmark/bin/make_locks.sh first" % lock)
+
+
+def inimage(image, extra=""):
+    """apptainer exec with the repository, data and work folders bound at
+    the same paths, a clean environment and a persistent HOME."""
+    return ("{appt} exec --cleanenv --containall --bind {repo} --bind {data} "
+            "--bind {work} --pwd {work} --env HOME={work}/home "
+            "--env TMPDIR={work}/tmp {extra} {img}/{image}.sif").format(
+                appt=APPT, repo=REPO, data=DATA, work=WORK, img=IMG,
+                image=image, extra=extra)
+
+
+onstart:
+    for d in ("home", "tmp", "logs"):
+        os.makedirs(os.path.join(WORK, d), exist_ok=True)
+
+
+rule all:
+    input:
+        os.path.join(BENCH, "results", "SUMMARY.md"),
+
+
+rule image:
+    output: os.path.join(IMG, "{name}.sif")
+    input:
+        definition=os.path.join(BENCH, "containers", "{name}.def"),
+        locks=lambda w: [os.path.join(BENCH, "envs", "locks", l + ".lock")
+                         for l in (["tools", "q2-amplicon-2024.10"]
+                                   if w.name == "q2"
+                                   else ["tools", "r-microbiome-1.6.0"])],
+    wildcard_constraints: name="q2|r"
+    log: os.path.join(WORK, "logs", "image-{name}.log")
+    shell:
+        "cd {REPO} && {APPT} build --force --fakeroot "
+        "--build-arg MICROMAMBA_TAG={config[micromamba_tag]} "
+        "--build-arg GIT_COMMIT=$(git rev-parse HEAD) "
+        "{output}.tmp {input.definition} > {log} 2>&1 && mv {output}.tmp {output}"
+
+
+# ---- validation re-run: the benchmark inputs ------------------------------
+
+def cohort_deps(w):
+    # SRP009299_V4 reuses the reads downloaded for SRP009299_V12
+    if w.cohort == "SRP009299_V4":
+        return [os.path.join(DATA, "SRP009299_V12", "out", "versions.txt")]
+    return []
+
+
+rule validation_cohort:
+    output: os.path.join(DATA, "{cohort}", "out", "versions.txt")
+    input:
+        image=os.path.join(IMG, "q2.sif"),
+        after=cohort_deps,
+    threads: config["validation"]["threads"]
+    log: os.path.join(WORK, "logs", "validation-{cohort}.log")
+    shell:
+        inimage("q2", "--env THREADS={threads}") +
+        " bash {REPO}/validation/run_cohort.sh {wildcards.cohort} {DATA} > {log} 2>&1"
+
+
+rule validation_analysis:
+    output: directory(os.path.join(WORK, "validation-results"))
+    input:
+        expand(os.path.join(DATA, "{cohort}", "out", "versions.txt"),
+               cohort=COHORTS),
+    log: os.path.join(WORK, "logs", "validation-analysis.log")
+    shell:
+        "mkdir -p {output} && " + inimage("q2") +
+        " bash {REPO}/validation/analysis/analyse.sh {DATA} {output} > {log} 2>&1"
+
+
+rule validation_check:
+    """Not blocking: records whether the re-run reproduces the committed
+    validation results (status in the report)."""
+    output: os.path.join(RES, "checks", "validation_check.tsv")
+    input: rules.validation_analysis.output
+    log: os.path.join(WORK, "logs", "validation-check.log")
+    shell:
+        "mkdir -p $(dirname {output}) && " + inimage("q2") +
+        " {Q2ENV}/python -I {BENCH}/scripts/check_validation.py "
+        "{REPO}/validation/results {input} {output} > {log} 2>&1 "
+        "|| echo 'validation re-run differs: see {output}' >> {log}"
+
+
+# ---- inputs -----------------------------------------------------------------
+
+rule prepare_inputs:
+    output: touch(os.path.join(INPUTS, "real", ".done"))
+    input:
+        expand(os.path.join(DATA, "{cohort}", "out", "versions.txt"),
+               cohort=COHORTS),
+    log: os.path.join(WORK, "logs", "prepare-inputs.log")
+    shell:
+        inimage("q2") + " {Q2ENV}/python -I {BENCH}/scripts/prepare_inputs.py "
+        "{DATA} {REPO}/validation/cohorts.tsv {INPUTS} > {log} 2>&1"
+
+
+rule synthetic_inputs:
+    output: touch(os.path.join(INPUTS, "synthetic", ".done"))
+    input: rules.prepare_inputs.output
+    params:
+        samples=",".join(str(x) for x in B["synthetic_samples"]),
+        features=",".join(str(x) for x in B["synthetic_features"]),
+    log: os.path.join(WORK, "logs", "synthetic-inputs.log")
+    shell:
+        inimage("q2") + " {Q2ENV}/python -I {BENCH}/scripts/synth.py "
+        "{INPUTS} {B[seed]} {params.samples} {params.features} > {log} 2>&1"
+
+
+# ---- checks before measuring --------------------------------------------------
+
+rule r_reference:
+    """The R workload must reproduce microbiome_reference.R exactly."""
+    output: os.path.join(RES, "checks", "r_reference.tsv")
+    input: os.path.join(IMG, "r.sif")
+    log: os.path.join(WORK, "logs", "r-reference.log")
+    shell:
+        inimage("r") + " /opt/tools/bin/python -I "
+        "{BENCH}/scripts/check_r_reference.py {RENV}/Rscript {REPO} "
+        "{WORK}/tmp/r-reference {output} > {log} 2>&1"
+
+
+def calibration_inputs(w):
+    deps = [os.path.join(IMG, "%s.sif" % w.image)]
+    if w.phase == "post":
+        deps.append(os.path.join(RES, "runs.done"))
+    return deps
+
+
+rule calibrate:
+    """Fails (and stops the workflow) if any calibration check fails."""
+    output: os.path.join(RES, "calibration", "{phase}-{image}.tsv")
+    input: calibration_inputs
+    wildcard_constraints: phase="pre|post", image="q2|r"
+    threads: workflow.cores  # nothing else runs meanwhile
+    params:
+        python=lambda w: Q2ENV + "/python" if w.image == "q2"
+        else "/opt/tools/bin/python",
+        rscript=lambda w: "--rscript %s/Rscript" % RENV if w.image == "r" else "",
+    log: os.path.join(WORK, "logs", "calibrate-{phase}-{image}.log")
+    shell:
+        inimage("{wildcards.image}") + " /opt/tools/bin/python "
+        "{BENCH}/calibration/calibrate.py --cpu {B[cpu]} "
+        "--self-cpu {B[harness_cpu]} --interval {B[interval_s]} "
+        "--python {params.python} {params.rscript} "
+        "--workdir {WORK}/tmp/calibration --out {output} > {log} 2>&1"
+
+
+rule provenance:
+    output: directory(os.path.join(RES, "provenance", "{phase}"))
+    input:
+        lambda w: [os.path.join(IMG, "q2.sif"), os.path.join(IMG, "r.sif")]
+        + ([os.path.join(RES, "runs.done")] if w.phase == "post" else []),
+    wildcard_constraints: phase="pre|post"
+    shell:
+        "bash {BENCH}/scripts/provenance.sh {APPT} {IMG}/q2.sif {IMG}/r.sif "
+        "{REPO} {output}"
+
+
+# ---- benchmark ----------------------------------------------------------------
+
+rule benchmark:
+    output: touch(os.path.join(RES, "runs.done"))
+    input:
+        rules.prepare_inputs.output,
+        rules.synthetic_inputs.output,
+        os.path.join(RES, "checks", "r_reference.tsv"),
+        os.path.join(RES, "calibration", "pre-q2.tsv"),
+        os.path.join(RES, "calibration", "pre-r.tsv"),
+        os.path.join(RES, "provenance", "pre"),
+    threads: workflow.cores  # nothing else runs meanwhile
+    log: os.path.join(WORK, "logs", "benchmark.log")
+    run:
+        cfg = dict(B, work_dir=os.path.join(WORK, "bench"), results_dir=RES,
+                   inputs_dir=INPUTS, repo_dir=REPO, apptainer=APPT,
+                   images={"q2": os.path.join(IMG, "q2.sif"),
+                           "r": os.path.join(IMG, "r.sif")})
+        path = os.path.join(RES, "benchmark-config.json")
+        with open(path, "w") as fh:
+            json.dump(cfg, fh, indent=1)
+        shell("python {BENCH}/scripts/run_benchmark.py --config %s > {log} 2>&1"
+              % path)
+
+
+rule summarize:
+    output:
+        os.path.join(RES, "SUMMARY.md"),
+        os.path.join(RES, "checks.tsv"),
+    input:
+        os.path.join(RES, "runs.done"),
+        os.path.join(RES, "calibration", "post-q2.tsv"),
+        os.path.join(RES, "calibration", "post-r.tsv"),
+        os.path.join(RES, "provenance", "post"),
+        os.path.join(RES, "checks", "validation_check.tsv"),
+    log: os.path.join(WORK, "logs", "summarize.log")
+    # Integrity failures are written to checks.tsv and SUMMARY.md, and
+    # reported by run.sh; the summary is still produced.
+    shell:
+        "python {BENCH}/scripts/summarize.py {RES} > {log} 2>&1 "
+        "|| grep -q fail {RES}/checks.tsv"
+
+
+rule export:
+    """Copies the small, committable results into the repository."""
+    output: os.path.join(BENCH, "results", "SUMMARY.md")
+    input: rules.summarize.output
+    shell:
+        "rsync -a --exclude runs/ --exclude 'outputs/**/mapping__*' "
+        "{RES}/ {BENCH}/results/"

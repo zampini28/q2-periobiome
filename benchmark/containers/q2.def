@@ -1,0 +1,40 @@
+Bootstrap: docker
+From: mambaorg/micromamba:{{ MICROMAMBA_TAG }}
+
+# QIIME 2 amplicon 2024.10 (the validation's environment) with this
+# repository's q2-periobiome, plus the measuring tools. Built from the
+# repository root:  apptainer build --fakeroot --build-arg ... q2.sif q2.def
+
+%arguments
+    MICROMAMBA_TAG=2.0.5
+    GIT_COMMIT=unknown
+
+%files
+    benchmark/envs/locks/tools.lock /opt/locks/tools.lock
+    benchmark/envs/locks/q2-amplicon-2024.10.lock /opt/locks/q2-amplicon-2024.10.lock
+    pyproject.toml /opt/src/q2-periobiome/pyproject.toml
+    README.md /opt/src/q2-periobiome/README.md
+    LICENSE /opt/src/q2-periobiome/LICENSE
+    q2_periobiome /opt/src/q2-periobiome/q2_periobiome
+
+%post
+    set -eu
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    micromamba create -y -p /opt/tools -f /opt/locks/tools.lock
+    micromamba create -y -n q2-amplicon-2024.10 -f /opt/locks/q2-amplicon-2024.10.lock
+    /opt/conda/envs/q2-amplicon-2024.10/bin/python -m pip install --no-deps \
+        --no-build-isolation --no-cache-dir /opt/src/q2-periobiome
+    micromamba clean -a -y
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH=/opt/tools/bin:$PATH
+    export LC_ALL=C.UTF-8
+
+%labels
+    q2pb.git_commit {{ GIT_COMMIT }}
+    q2pb.micromamba_tag {{ MICROMAMBA_TAG }}
+
+%test
+    /opt/conda/envs/q2-amplicon-2024.10/bin/python -c "import q2_periobiome"
+    /opt/tools/bin/time --version

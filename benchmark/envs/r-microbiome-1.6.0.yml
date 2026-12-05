@@ -1,0 +1,9 @@
+# The R implementation used to define the SMDI (Chen, Marsh & Al-Hebshi
+# 2022): microbiome 1.6.0 (Bioconductor 3.10), with phyloseq. The solver
+# picks the matching R and Bioconductor versions; the lock file records them.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bioconductor-microbiome=1.6.0
+  - bioconductor-phyloseq
