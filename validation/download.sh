@@ -43,10 +43,12 @@ fetch() {
   if [ -s "$out" ] && [ "$(md5sum "$out" | cut -d' ' -f1)" = "$sum" ]; then
     return 0
   fi
-  for attempt in 1 2 3; do
-    curl -sf --retry 5 -o "$out" "https://$url" \
+  for attempt in 1 2 3 4 5; do
+    # --retry alone does not retry refused connections, which ENA returns
+    # under load
+    curl -sf --retry 5 --retry-connrefused -o "$out" "https://$url" \
       && [ "$(md5sum "$out" | cut -d' ' -f1)" = "$sum" ] && return 0
-    sleep 10
+    sleep $((attempt * 30))
   done
   echo "FAILED $url" >&2
   return 1

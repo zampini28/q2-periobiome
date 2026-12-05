@@ -86,6 +86,7 @@ rule validation_cohort:
         image=os.path.join(IMG, "q2.sif"),
         after=cohort_deps,
     threads: config["validation"]["threads"]
+    retries: 2  # transient download failures; downloads resume
     log: os.path.join(WORK, "logs", "validation-{cohort}.log")
     shell:
         inimage("q2", "--env THREADS={threads}") +
