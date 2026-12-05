@@ -88,9 +88,11 @@ rule validation_cohort:
     threads: config["validation"]["threads"]
     retries: 2  # transient download failures; downloads resume
     log: os.path.join(WORK, "logs", "validation-{cohort}.log")
+    # appended, so that the error of a failed attempt survives the retry
     shell:
+        "echo \"== attempt started $(date -u +%FT%TZ)\" >> {log}; " +
         inimage("q2", "--env THREADS={threads}") +
-        " bash {REPO}/validation/run_cohort.sh {wildcards.cohort} {DATA} > {log} 2>&1"
+        " bash {REPO}/validation/run_cohort.sh {wildcards.cohort} {DATA} >> {log} 2>&1"
 
 
 rule validation_analysis:
