@@ -18,9 +18,9 @@ fi
 "$BIN/micromamba" --version
 LOCK=$HERE/envs/locks/snakemake.lock
 if [ -s "$LOCK" ]; then
-  "$BIN/micromamba" create -y -n q2pb-snakemake -f "$LOCK"
+  "$BIN/micromamba" create --no-rc -y -n q2pb-snakemake -f "$LOCK"
 else
   echo "no $LOCK yet: creating from snakemake.yml (run bin/make_locks.sh)" >&2
-  "$BIN/micromamba" create -y -n q2pb-snakemake -f "$HERE/envs/snakemake.yml"
+  "$BIN/micromamba" create --no-rc -y -n q2pb-snakemake -f "$HERE/envs/snakemake.yml"
 fi
 "$BIN/micromamba" run -n q2pb-snakemake snakemake --version

@@ -20,8 +20,8 @@ From: mambaorg/micromamba:{{ MICROMAMBA_TAG }}
 %post
     set -eu
     export MAMBA_ROOT_PREFIX=/opt/conda
-    micromamba create -y -p /opt/tools -f /opt/locks/tools.lock
-    micromamba create -y -n q2-amplicon-2024.10 -f /opt/locks/q2-amplicon-2024.10.lock
+    micromamba create --no-rc -y -p /opt/tools -f /opt/locks/tools.lock
+    micromamba create --no-rc -y -n q2-amplicon-2024.10 -f /opt/locks/q2-amplicon-2024.10.lock
     /opt/conda/envs/q2-amplicon-2024.10/bin/python -m pip install --no-deps \
         --no-build-isolation --no-cache-dir /opt/src/q2-periobiome
     micromamba clean -a -y

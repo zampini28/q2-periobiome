@@ -15,8 +15,8 @@ From: mambaorg/micromamba:{{ MICROMAMBA_TAG }}
 %post
     set -eu
     export MAMBA_ROOT_PREFIX=/opt/conda
-    micromamba create -y -p /opt/tools -f /opt/locks/tools.lock
-    micromamba create -y -n r-microbiome-1.6.0 -f /opt/locks/r-microbiome-1.6.0.lock
+    micromamba create --no-rc -y -p /opt/tools -f /opt/locks/tools.lock
+    micromamba create --no-rc -y -n r-microbiome-1.6.0 -f /opt/locks/r-microbiome-1.6.0.lock
     micromamba clean -a -y
 
 %environment
