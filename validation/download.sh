@@ -6,6 +6,8 @@
 # Writes <data_dir>/<accession>.runs.tsv (ENA file report) and
 # <data_dir>/<accession>/fastq/*.fastq.gz. Files whose MD5 already matches
 # are skipped, so the script can be re-run after an interruption.
+# <data_dir>/<accession>/download.complete is written when every file is
+# present and MD5-checked.
 set -euo pipefail
 
 ACC=${1:?usage: download.sh <accession> <data_dir> [jobs]}
@@ -56,5 +58,7 @@ fetch() {
 export -f fetch
 export DATA ACC
 xargs -P "$JOBS" -L 1 bash -c 'fetch "$0" "$1"' < "$DATA/$ACC/files.txt"
+# Reached only if every file passed its MD5 check (set -e, xargs status)
+touch "$DATA/$ACC/download.complete"
 echo "$(date +%H:%M) $ACC: $(ls "$DATA/$ACC/fastq" | wc -l) files," \
   "$(du -sh "$DATA/$ACC/fastq" | cut -f1)"

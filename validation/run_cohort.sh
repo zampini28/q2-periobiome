@@ -22,7 +22,8 @@ ACC=$(awk -F'\t' -v c="$COHORT" '$1 == c {print $2}' "$HERE/cohorts.tsv")
 
 run() { micromamba run -n "$ENV" "$@"; }
 
-[ -s "$DATA/$ACC.runs.tsv" ] && [ -d "$DATA/$ACC/fastq" ] \
+# Only a complete download is skipped; an interrupted one resumes
+[ -e "$DATA/$ACC/download.complete" ] \
   || bash "$HERE/download.sh" "$ACC" "$DATA"
 [ -s "$DATA/$COHORT/metadata.tsv" ] \
   || run python -I "$HERE/prepare.py" "$COHORT" "$DATA"
