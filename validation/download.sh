@@ -19,8 +19,11 @@ REPORT="$DATA/$ACC.runs.tsv"
 
 if [ ! -s "$REPORT" ]; then
   for attempt in 1 2 3 4 5; do
+    # ENA can answer 200 with a truncated table ending in an error line
+    # ("Premature EOF"): accept only rows with the header's column count.
     if curl -sf -o "$REPORT.tmp" \
-        "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=$ACC&result=read_run&fields=$FIELDS"; then
+        "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=$ACC&result=read_run&fields=$FIELDS" \
+      && awk -F'\t' 'NR == 1 {n = NF} NF != n {bad = 1} END {exit bad || NR < 2}' "$REPORT.tmp"; then
       mv "$REPORT.tmp" "$REPORT"
       break
     fi
