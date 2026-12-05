@@ -13,7 +13,8 @@ against the others (see benchmark/calibration/calibrate.py):
 * a sampler thread that walks the child's process tree every
   `interval` seconds through /proc and sums the resident set size of all
   live descendants (the only one of the three that sees the *sum* of
-  concurrent processes), their cumulative I/O (rchar/wchar) and the clock
+  concurrent processes), their cumulative I/O (rchar/wchar: the largest
+  live-tree sum seen; I/O after the last sample is missed) and the clock
   frequency of the CPU the child is pinned to.
 
 Wall time is taken from CLOCK_MONOTONIC around fork and wait. The command
@@ -35,6 +36,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -143,7 +145,8 @@ class Sampler(threading.Thread):
         self.series = []          # (t since start s, tree RSS KiB, n procs)
         self.peak_kb = 0
         self.peak_procs = 0
-        self.io = {}              # pid -> last (rchar, wchar)
+        self.rchar = 0            # max over samples of the live-tree sum
+        self.wchar = 0
         self.freqs = []
         self.n = 0
         self.keep = keep
@@ -156,14 +159,20 @@ class Sampler(threading.Thread):
 
     def sample(self):
         pids = tree(self.pid)
-        total = 0
+        total = rchar = wchar = 0
         for p in pids:
             r = rss_kb(p)
             if r is not None:
                 total += r
             c = io_counters(p)
             if c is not None:
-                self.io[p] = c
+                rchar += c[0]
+                wchar += c[1]
+        # Sum over live processes only: when a child is reaped, the kernel
+        # adds its counters to its parent's, so the sum is conserved, while
+        # keeping a dead child's last value would count it twice.
+        self.rchar = max(self.rchar, rchar)
+        self.wchar = max(self.wchar, wchar)
         f = cpu_freq_mhz(self.cpu)
         if f is not None:
             self.freqs.append(f)
@@ -221,7 +230,8 @@ def measure(cmd, cpu=None, laps=None, interval=0.01, timeout=None,
     time_file = None
     full_cmd = list(cmd)
     if time_bin:
-        time_file = (laps or "measure") + ".gnutime"
+        fd, time_file = tempfile.mkstemp(suffix=".gnutime")
+        os.close(fd)
         full_cmd = [time_bin, "-f", GNU_TIME_FORMAT, "-o", time_file] + full_cmd
 
     def preexec():
@@ -290,16 +300,14 @@ def measure(cmd, cpu=None, laps=None, interval=0.01, timeout=None,
         "laps": read_laps(laps),
     }
     if sample:
-        rchar = sum(c[0] for c in sampler.io.values())
-        wchar = sum(c[1] for c in sampler.io.values())
         f = sampler.freqs
         result.update({
             "sampler_n": sampler.n,
             "sampler_interval_s": interval,
             "tree_peak_rss_kb": sampler.peak_kb,
             "tree_peak_procs": sampler.peak_procs,
-            "rchar": rchar,
-            "wchar": wchar,
+            "rchar": sampler.rchar,
+            "wchar": sampler.wchar,
             "freq_mhz_mean": sum(f) / len(f) if f else None,
             "freq_mhz_min": min(f) if f else None,
             "freq_mhz_max": max(f) if f else None,

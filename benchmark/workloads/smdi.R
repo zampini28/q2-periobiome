@@ -77,7 +77,7 @@ parse_one <- function(s) {
 }
 taxmat <- t(vapply(tax[rownames(counts), "Taxon"], parse_one,
                    character(length(ranks)), USE.NAMES = FALSE))
-rownames(taxmat) <- rownames(counts)
+dimnames(taxmat) <- list(rownames(counts), unname(ranks))
 ps <- phyloseq(otu_table(counts, taxa_are_rows = TRUE), tax_table(taxmat))
 lap("build")
 

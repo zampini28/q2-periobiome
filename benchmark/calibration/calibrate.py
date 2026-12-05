@@ -148,14 +148,32 @@ def check_cpu(rep, a, py):
 
 
 def check_repeatability(rep, a, py):
+    """The benchmark is analysed with medians, so the gates are: CPU time
+    (the measurement itself) must be precise, and typical wall times
+    stable (IQR / median). Rare stalls of the machine (the process waits,
+    the core idles) are counted and reported, not gated: every benchmark
+    run records its own wall - CPU gap."""
     cmd = [py, os.path.join(W, "spin.py"), "1"]
-    with_s = [run(cmd, a)["wall_s"] for _ in range(a.repeats)]
-    cv = statistics.stdev(with_s) / statistics.mean(with_s)
-    rep.add("repeatability CV (spin 1 s x%d)" % a.repeats, "monotonic",
-            0.0, cv, 0.02, cv <= 0.02)
+    runs = [run(cmd, a) for _ in range(a.repeats)]
+    wall = [r["wall_s"] for r in runs]
+    cpu = [r["cpu_s"] for r in runs]
+    cv_cpu = statistics.stdev(cpu) / statistics.mean(cpu)
+    rep.add("CPU time precision, CV (spin 1 s x%d)" % a.repeats, "wait4",
+            0.0, cv_cpu, 0.01, cv_cpu <= 0.01)
+    q = statistics.quantiles(wall, n=4)
+    spread = (q[2] - q[0]) / statistics.median(wall)
+    rep.add("wall stability, IQR/median (spin 1 s x%d)" % a.repeats,
+            "monotonic", 0.0, spread, 0.02, spread <= 0.02)
+    cv_wall = statistics.stdev(wall) / statistics.mean(wall)
+    stalls = [w - c for w, c in zip(wall, cpu) if w - c > 0.02]
+    rep.add("wall CV, stalls (wall - CPU > 20 ms)", "monotonic", 0.0,
+            cv_wall, "", not stalls, soft=True,
+            note="%d of %d runs stalled%s" % (
+                len(stalls), len(wall),
+                ", max %.0f ms" % (1000 * max(stalls)) if stalls else ""))
     without = [run(cmd, a, sample=False)["wall_s"]
                for _ in range(a.repeats)]
-    over = statistics.median(with_s) / statistics.median(without) - 1
+    over = statistics.median(wall) / statistics.median(without) - 1
     rep.add("sampler overhead on wall", "monotonic", 0.0, over, 0.01,
             abs(over) <= 0.01)
 
@@ -197,10 +215,12 @@ def check_laps(rep, a, py, rscript, workdir):
 
 def check_io(rep, a, py, workdir):
     n = a.io_mib
-    res = run([py, os.path.join(W, "writeio.py"), str(n),
-               os.path.join(workdir, "calib-io.bin")], a)
-    rep.add("write %d MiB: wchar" % n, "sampler", float(n),
-            res["wchar"] / 2**20, 0.0, res["wchar"] >= n * 2**20)
+    path = os.path.join(workdir, "calib-io.bin")
+    base = run([py, os.path.join(W, "writeio.py"), "0", path], a)
+    res = run([py, os.path.join(W, "writeio.py"), str(n), path], a)
+    for key in ("wchar", "rchar"):
+        rep.close("write+read %d MiB: %s" % (n, key), "sampler", float(n),
+                  (res[key] - base[key]) / 2**20, 0.02 * n + 1.0)
     blocks = res["oublock"] * 512 / 2**20
     rep.add("write %d MiB: block output" % n, "wait4", float(n), blocks,
             0.05 * n, blocks >= 0.95 * n, soft=True,

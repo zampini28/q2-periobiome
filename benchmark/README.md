@@ -105,16 +105,28 @@ lap → exit).
      must give 1 s of wall and no CPU; GNU time must agree with wait4;
      monotonic and realtime clocks must agree;
    * sampler: keeps its 10 ms period, and adds < 1% to wall time;
-   * repeatability: CV of a 1 s spin < 2%;
+   * repeatability, as the data are analysed (medians): CPU time of a 1 s
+     spin must have CV < 1% (precision of the measurement), and wall time
+     IQR/median < 2% (typical-run stability). Rare stalls (the process
+     waits and the core idles, wall − CPU > 20 ms) are counted and
+     reported but not gated. They also occur outside containers on the
+     server, and every benchmark run records its own wall − CPU gap;
    * laps: known sleep/spin segments in Python and R within 5 ms (12 ms
      in R), laps inside the run, cost of one lap < 50 µs;
-   * I/O: writing 200 MiB is seen in `wchar` (block counts are reported,
-     not required: 0 on tmpfs).
+   * I/O: writing and reading back 200 MiB must appear as 200 MiB of
+     `wchar` and `rchar` above the interpreter's own (within 2%). Block
+     counts are reported, not required: 0 on tmpfs.
 
-   The first local run of this calibration caught two errors in the R
-   workloads: `x[] <- 1` silently allocated a second copy, and R's JIT
-   compiler made the first two lap calls cost about 40 ms. Both are fixed;
-   the R workload compiles its lap function when it is defined.
+   What calibration caught while it was being set up:
+   * `x[] <- 1` in R silently allocated a second copy of the vector;
+   * R's JIT compiler made the first two lap calls cost about 40 ms. The
+     R workload therefore compiles its lap function when it is defined;
+   * the sampler counted a reaped child's I/O twice, because the kernel
+     adds it to the parent's counters. It now keeps the largest sum over
+     live processes;
+   * a gate on the wall-time CV of 10 runs failed now and then because of
+     single stalls of the machine (CPU time CV was 0.1%), hence the gates
+     above.
 2. **The R workload** equals the reference R script (above).
 3. **The inputs** are the validation's data: the validation is re-run
    and `scripts/check_validation.py` compares `qc.tsv` and every
@@ -198,5 +210,10 @@ raw per-run records stay in `<work_dir>/results/runs/`):
 * **R 3.6-era software vs a 2024 Python stack.** microbiome 1.6.0 needs
   Bioconductor 3.10. That is the cost of running the original code today,
   not of R as such.
+* **Containers add about 4.5 ms to every process start** on the server:
+  without root, the image is mounted through FUSE (`squashfuse_ll`). This
+  was measured with a 1 s spin: median wall − CPU of 5.5 ms in the
+  container against 1.0 ms on the host. It is the same for every
+  implementation.
 * `q2-laps` differs from `q2-cli` by the command-line layer and action
   provenance. The difference between the two measures that layer.

@@ -1,4 +1,6 @@
-"""Writes N MiB to PATH with fsync, then removes it: python writeio.py N PATH"""
+"""Writes N MiB to PATH with fsync, reads them back, then removes the
+file: python writeio.py N PATH. Expected: wchar and rchar both N MiB above
+the interpreter's own (N = 0)."""
 import os
 import sys
 import time
@@ -10,5 +12,8 @@ with open(path, "wb") as fh:
         fh.write(block)
     fh.flush()
     os.fsync(fh.fileno())
+with open(path, "rb") as fh:
+    while fh.read(1024 * 1024):
+        pass
 time.sleep(0.1)  # let the sampler read the final counters
 os.remove(path)
