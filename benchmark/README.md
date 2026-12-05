@@ -80,7 +80,7 @@ lap → exit).
   (`cpu`) and the harness to another (`harness_cpu`). Numerical
   libraries are limited to one thread.
 * Clean environment inside the container (`--cleanenv --containall`).
-  `HOME` and `TMPDIR` persist across runs, so the QIIME 2 plugin cache is
+  `HOME` (`--home`) and `TMPDIR` persist across runs, so the QIIME 2 plugin cache is
   warm, as it is for a user after the first call. The warm-up block builds
   it.
 * Outputs are hashed after every run (the data files inside the `.qza`,

@@ -142,8 +142,8 @@ def outputs(impl, out_dir):
 def container_env(image):
     path = (Q2_ENV if image == "q2" else R_ENV) + ":" + TOOLS + ":/usr/bin:/bin"
     env = {
-        "PATH": path, "HOME": "/work/home", "TMPDIR": "/work/tmp",
-        "MPLCONFIGDIR": "/work/home/.mpl", "LC_ALL": "C.UTF-8",
+        "PATH": path, "TMPDIR": "/work/tmp",
+        "MPLCONFIGDIR": "/home/bench/.mpl", "LC_ALL": "C.UTF-8",
         "LANG": "C.UTF-8", "TZ": "UTC",
         # single-threaded numerical libraries
         "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
@@ -210,7 +210,9 @@ def main(argv=None):
                    "--laps", cdir + "/laps.tsv", "--out",
                    cdir + "/result.json", "--"] + cmd
         full = ([cfg["apptainer"], "exec", "--cleanenv", "--containall",
-                 "--no-home", "--pwd", cdir,
+                 # persistent HOME (QIIME 2 plugin cache); Apptainer does
+                 # not allow HOME to be set with --env
+                 "--home", "%s/home:/home/bench" % work, "--pwd", cdir,
                  "--bind", "%s:/repo:ro" % cfg["repo_dir"],
                  "--bind", "%s:/inputs:ro" % cfg["inputs_dir"],
                  "--bind", "%s:/work" % work]

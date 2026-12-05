@@ -37,7 +37,7 @@ def inimage(image, extra=""):
     """apptainer exec with the repository, data and work folders bound at
     the same paths, a clean environment and a persistent HOME."""
     return ("{appt} exec --cleanenv --containall --bind {repo} --bind {data} "
-            "--bind {work} --pwd {work} --env HOME={work}/home "
+            "--bind {work} --pwd {work} --home {work}/home "
             "--env TMPDIR={work}/tmp {extra} {img}/{image}.sif").format(
                 appt=APPT, repo=REPO, data=DATA, work=WORK, img=IMG,
                 image=image, extra=extra)
@@ -46,6 +46,7 @@ def inimage(image, extra=""):
 onstart:
     for d in ("home", "tmp", "logs"):
         os.makedirs(os.path.join(WORK, d), exist_ok=True)
+    os.makedirs(DATA, exist_ok=True)  # every container binds it
 
 
 rule all:
